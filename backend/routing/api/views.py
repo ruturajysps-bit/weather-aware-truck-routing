@@ -1,0 +1,83 @@
+import logging
+
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from ..providers import photon
+from ..providers.http import ProviderError
+from ..services.heatmap import plan_heatmap
+from ..services.planner import PlanError, TripRequest, plan_trip
+from .serializers import PlanRequestSerializer
+
+log = logging.getLogger(__name__)
+
+
+def _error(message: str, status: int) -> Response:
+    return Response({"error": message}, status=status)
+
+
+class HealthView(APIView):
+    def get(self, request: Request) -> Response:
+        return Response({"ok": True})
+
+
+class GeocodeView(APIView):
+    """GET /api/geocode?q=dallas -> [{label, lat, lon}, ...]"""
+
+    def get(self, request: Request) -> Response:
+        query = request.query_params.get("q", "").strip()
+        if len(query) < 2:
+            return Response({"results": []})
+        if len(query) > 200:
+            return _error("Search text is too long.", 400)
+        try:
+            return Response({"results": photon.search(query)})
+        except ProviderError as exc:
+            return _error(exc.message, exc.status)
+
+
+class PlanView(APIView):
+    """POST /api/plans -> three routes with checkpoints, risk and a recommendation."""
+
+    def post(self, request: Request) -> Response:
+        s = PlanRequestSerializer(data=request.data)
+        if not s.is_valid():
+            return Response({"error": _first_error(s.errors), "fields": s.errors}, status=400)
+        v = s.validated_data
+        req = TripRequest(
+            origin=(v["origin"]["lat"], v["origin"]["lon"]),
+            destination=(v["destination"]["lat"], v["destination"]["lon"]),
+            origin_label=v["origin"]["label"],
+            destination_label=v["destination"]["label"],
+            departure=v["departure"],
+            load_lb=v["load_lb"],
+            interval_mi=int(v["interval_mi"]),
+            hos=v["hos"],
+        )
+        try:
+            return Response(plan_trip(req))
+        except (PlanError, ProviderError) as exc:
+            return _error(exc.message, exc.status)
+
+
+class HeatmapView(APIView):
+    """GET /api/plans/<id>/heatmap -> hourly wind, rain, snow and risk over the corridor."""
+
+    def get(self, request: Request, plan_id: str) -> Response:
+        try:
+            return Response(plan_heatmap(plan_id))
+        except (PlanError, ProviderError) as exc:
+            return _error(exc.message, exc.status)
+
+
+def _first_error(errors) -> str:
+    """The first human-readable message in a DRF error tree."""
+    if isinstance(errors, dict):
+        for field, value in errors.items():
+            msg = _first_error(value)
+            if msg:
+                return msg if field == "non_field_errors" else f"{field.replace('_', ' ')}: {msg}"
+    if isinstance(errors, list) and errors:
+        return _first_error(errors[0])
+    return str(errors) if errors else ""

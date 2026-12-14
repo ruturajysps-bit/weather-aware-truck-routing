@@ -1,0 +1,9 @@
+.git
+.venv
+.cache
+notes-for-raj
+**/__pycache__
+**/.pytest_cache
+backend/staticfiles
+frontend/node_modules
+frontend/dist

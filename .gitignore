@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/staticfiles/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Local caches and settings
+.cache/
+.env
+.DS_Store
+
+# Private hand-over notes (not part of the submission)
+notes-for-raj/
