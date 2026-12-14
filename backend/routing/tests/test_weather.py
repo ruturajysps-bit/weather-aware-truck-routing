@@ -86,3 +86,12 @@ def test_parse_open_meteo_hourly_block():
 def test_snap_to_tenth_degree():
     assert snap((32.7767, -96.797)) == (32.8, -96.8)
     assert snap((32.74, -96.84)) == (32.7, -96.8)
+
+
+def test_http_session_never_waits_out_retry_after():
+    """A 429 with Retry-After must come straight back so the browser relay can take over."""
+    from routing.providers.http import session
+
+    retry = session().adapters["https://"].max_retries
+    assert retry.respect_retry_after_header is False
+    assert retry.read == 0

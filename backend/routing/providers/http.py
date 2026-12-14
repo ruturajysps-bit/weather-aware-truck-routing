@@ -38,9 +38,12 @@ def session() -> requests.Session:
         s.headers["User-Agent"] = settings.HTTP_USER_AGENT
         # Retry refused connections and 502/503/504, but not read timeouts: a slow
         # service would otherwise make one request wait three times as long.
+        # Never wait out a Retry-After header: on a 429 Open-Meteo can ask for
+        # hours, and the caller has a better plan (the browser relay).
         retry = Retry(
             total=2, connect=2, read=0, status=2, backoff_factor=0.5,
             status_forcelist=(502, 503, 504), allowed_methods=("GET",),
+            respect_retry_after_header=False,
         )
         s.mount("https://", HTTPAdapter(max_retries=retry, pool_maxsize=8))
         s.mount("http://", HTTPAdapter(max_retries=retry, pool_maxsize=8))
