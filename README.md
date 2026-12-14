@@ -8,7 +8,8 @@ the brief, and recommends a route. The map shows every route, checkpoint, risk
 level, ETA and rest stop, plus a weather heatmap over the trip corridor with a
 0–48 hour forecast slider.
 
-**Live app:** _add the Render URL here_ · **Walkthrough:** _add the Loom link here_
+**Live app:** https://weather-aware-truck-routing-jw81.onrender.com (Render free plan: the first
+visit after 15 idle minutes takes about a minute while it wakes up) · **Walkthrough:** _add the Loom link here_
 
 ## Quick start
 
