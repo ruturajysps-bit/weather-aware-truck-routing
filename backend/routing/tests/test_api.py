@@ -205,3 +205,92 @@ def test_deep_health_reports_each_service(monkeypatch):
     assert data["ok"] is False
     assert data["services"]["place_search"]["error"].startswith("ConnectionError")
     assert len(seen) == 3
+
+
+def as_open_meteo(series):
+    """An HourlySeries in the shape Open-Meteo returns (what the browser posts back)."""
+    times = [(series.start + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(len(series))]
+    return {
+        "hourly": {
+            "time": times,
+            "wind_speed_10m": series.wind_mph,
+            "wind_gusts_10m": series.gust_mph,
+            "rain": series.rain_in,
+            "showers": [0.0] * len(series),
+            "snowfall": series.snow_in,
+            "temperature_2m": series.temp_f,
+            "weather_code": series.weather_code,
+        }
+    }
+
+
+@pytest.fixture
+def rate_limited(fake_services, monkeypatch):
+    """Open-Meteo answers this server with 429; the 'browser' can still fetch with the fake."""
+    from routing.providers.http import RateLimited
+
+    browser_fetch = open_meteo._fetch
+
+    def limited(cells, start, end):
+        raise RateLimited("rate-limited", status=503)
+
+    monkeypatch.setattr(open_meteo, "_fetch", limited)
+    return browser_fetch
+
+
+def relay(client, resp, browser_fetch, tamper=None):
+    """Do what the browser does: fetch every batch, post the results back."""
+    from datetime import date
+
+    info = resp.json()["weather_relay"]
+    items = []
+    for params in info["batches"]:
+        cells = list(zip(map(float, params["latitude"].split(",")), map(float, params["longitude"].split(","))))
+        start, end = date.fromisoformat(params["start_date"]), date.fromisoformat(params["end_date"])
+        fetched = browser_fetch(cells, start, end)
+        items += [as_open_meteo(fetched[c]) for c in cells]
+    if tamper:
+        tamper(items)
+    return client.post("/api/weather-relay", {"token": info["token"], "results": items}, format="json")
+
+
+def test_rate_limited_plan_is_completed_through_the_browser_relay(rate_limited):
+    client = APIClient()
+    first = client.post("/api/plans", body(), format="json")
+    assert first.status_code == 503
+    info = first.json()["weather_relay"]
+    assert info["url"] == "https://api.open-meteo.com/v1/forecast"
+    assert "apikey" not in info["batches"][0]
+    assert all(len(b["latitude"].split(",")) <= open_meteo.BATCH for b in info["batches"])
+
+    stored = relay(client, first, rate_limited)
+    assert stored.status_code == 200 and stored.json()["stored"] > 0
+    second = client.post("/api/plans", body(), format="json")
+    assert second.status_code == 200, second.content
+    assert second.json()["recommended"] == "A"
+
+    heat = client.get(f"/api/plans/{second.json()['plan_id']}/heatmap")
+    assert heat.status_code == 503
+    assert relay(client, heat, rate_limited).status_code == 200
+    assert client.get(f"/api/plans/{second.json()['plan_id']}/heatmap").status_code == 200
+
+
+def test_relay_token_works_once(rate_limited):
+    client = APIClient()
+    first = client.post("/api/plans", body(), format="json")
+    assert relay(client, first, rate_limited).status_code == 200
+    again = relay(client, first, rate_limited)
+    assert again.status_code == 404
+
+
+def test_relay_rejects_impossible_values_and_wrong_counts(rate_limited):
+    client = APIClient()
+    first = client.post("/api/plans", body(), format="json")
+
+    def windy(items):
+        items[0]["hourly"]["wind_speed_10m"][5] = 900.0
+
+    assert relay(client, first, rate_limited, tamper=windy).status_code == 400
+    assert relay(client, first, rate_limited, tamper=lambda items: items.pop()).status_code == 400
+    bad = client.post("/api/weather-relay", {"token": "x" * 5, "results": []}, format="json")
+    assert bad.status_code == 400

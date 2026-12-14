@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 
 from django.conf import settings
 
-from ..providers import osrm, photon
+from ..providers import open_meteo, osrm, photon
 from ..providers.http import ProviderError, probe
 from ..services.heatmap import plan_heatmap
 from ..services.planner import PlanError, TripRequest, plan_trip
@@ -15,8 +15,22 @@ from .serializers import PlanRequestSerializer
 log = logging.getLogger(__name__)
 
 
+MAX_RELAY_BYTES = 12 * 1024 * 1024
+
+
 def _error(message: str, status: int) -> Response:
     return Response({"error": message}, status=status)
+
+
+def _weather_needed(exc: open_meteo.WeatherNeeded) -> Response:
+    """503 with the Open-Meteo requests the browser should make for us (see open_meteo.py)."""
+    return Response(
+        {
+            "error": "The weather service is rate-limiting this server. Fetching the forecast from your browser instead.",
+            "weather_relay": open_meteo.relay_request(exc),
+        },
+        status=503,
+    )
 
 
 class HealthView(APIView):
@@ -69,6 +83,8 @@ class PlanView(APIView):
         )
         try:
             return Response(plan_trip(req))
+        except open_meteo.WeatherNeeded as exc:
+            return _weather_needed(exc)
         except (PlanError, ProviderError) as exc:
             return _error(exc.message, exc.status)
 
@@ -79,7 +95,24 @@ class HeatmapView(APIView):
     def get(self, request: Request, plan_id: str) -> Response:
         try:
             return Response(plan_heatmap(plan_id))
+        except open_meteo.WeatherNeeded as exc:
+            return _weather_needed(exc)
         except (PlanError, ProviderError) as exc:
+            return _error(exc.message, exc.status)
+
+
+class WeatherRelayView(APIView):
+    """POST /api/weather-relay {token, results} -> forecasts the browser fetched when we were rate-limited."""
+
+    def post(self, request: Request) -> Response:
+        if int(request.META.get("CONTENT_LENGTH") or 0) > MAX_RELAY_BYTES:
+            return _error("The weather data is too large.", 413)
+        token = request.data.get("token")
+        if not isinstance(token, str) or len(token) != 32 or not token.isalnum():
+            return _error("Missing or invalid weather request token.", 400)
+        try:
+            return Response({"stored": open_meteo.store_relayed(token, request.data.get("results"))})
+        except ProviderError as exc:
             return _error(exc.message, exc.status)
 
 

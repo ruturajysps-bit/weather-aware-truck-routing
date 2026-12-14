@@ -26,6 +26,10 @@ class ProviderError(Exception):
         self.status = status
 
 
+class RateLimited(ProviderError):
+    """The service answered 429: this server's IP is over its free limit."""
+
+
 def session() -> requests.Session:
     """A per-thread session (requests.Session isn't guaranteed thread-safe)."""
     s = getattr(_local, "session", None)
@@ -51,7 +55,7 @@ def get_json(url: str, params: dict | None = None, *, timeout: float = 20.0, ser
         log.warning("%s request to %s failed: %s", service, urlsplit(url).netloc, exc)
         raise ProviderError(f"Could not reach the {service} service ({exc.__class__.__name__}).") from exc
     if resp.status_code == 429:
-        raise ProviderError(f"The {service} service is rate-limiting us. Please try again in a minute.", status=503)
+        raise RateLimited(f"The {service} service is rate-limiting us. Please try again in a minute.", status=503)
     if resp.status_code >= 500:
         raise ProviderError(f"The {service} service is having trouble (HTTP {resp.status_code}).")
     try:

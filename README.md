@@ -186,7 +186,7 @@ the slider to find a calmer departure.
 |---|---|---|---|
 | OSRM demo server | routes | 1 request/second, car profile only | process-wide throttle; routes cached 1 h |
 | Open-Meteo | hourly forecast | free tier ≈ 600 calls/min, 10,000/day; each location counts | points snapped to a 0.1° grid (~7 mi) and de-duplicated, 100 locations per request, 4 requests in parallel, cached 30 min (a typical plan is 100–300 locations) |
-| Photon | place search | fair use | searches after a 350 ms pause, 3+ characters, cached 1 day; "lat, lon" is parsed locally |
+| Photon | place search | fair use | called from the browser after a 350 ms pause, 3+ characters; falls back to the server's `/api/geocode` (cached 1 day); "lat, lon" is parsed locally |
 | OpenFreeMap | map tiles | free, no key | — |
 
 Base URLs and the Open-Meteo key are environment settings (`OSRM_BASE_URL`,
@@ -194,6 +194,22 @@ Base URLs and the Open-Meteo key are environment settings (`OSRM_BASE_URL`,
 self-hosted OSRM or a paid weather plan (`https://customer-api.open-meteo.com`
 plus a key) needs no code change. The cache is
 Django's file cache, shared by all workers on one machine.
+
+**On free hosting the server's own requests get refused.** Render's free
+services share one outgoing IP with many other apps. On the hosted copy,
+Open-Meteo answers that IP with HTTP 429 (its free limit is per IP), and Photon
+refuses the connection. `GET /api/health?deep=1` shows this. So:
+
+- **Place search** runs in the browser, straight to Photon (it allows
+  cross-origin calls), with the server as a fallback.
+- **Weather uses a browser relay.** When Open-Meteo rate-limits the server, the
+  plan or heatmap call answers 503 with the exact Open-Meteo requests to make
+  and a one-time token. The browser makes them from its own IP and posts the
+  results to `POST /api/weather-relay`, then retries the call. The server only
+  accepts the cells it asked for under that token, checks the hours match and
+  every value is physically possible, and caches them. Parsing, the ETA
+  interpolation and all the risk scoring still happen in Python. Without a rate
+  limit (locally, or with a paid key) the relay never runs.
 
 ## Deploying
 
@@ -226,9 +242,11 @@ time and any error, which shows at once whether a host's network can reach them.
 - **Time zones.** ETAs show in the browser's time zone, not each checkpoint's local zone.
 - **Departure window.** Up to 7 days ahead, so the whole trip stays inside
   Open-Meteo's 16-day forecast.
-- **Shared rate limits.** The free APIs are shared, so heavy use of one hosted
-  instance could hit Open-Meteo's daily cap; a paid key or a small Redis cache
-  is the next step for production.
+- **Shared rate limits.** The free APIs are shared, so the hosted copy leans on
+  the browser relay above. Relayed values are range-checked but still trusted,
+  so a browser could feed itself, or other users of the same cells for up to 30
+  minutes, wrong weather. A paid Open-Meteo key (or any host with its own IP)
+  removes the relay, and a small Redis cache is the next step for production.
 - **Via-point variants** are a heuristic: they can't find a route that doesn't
   pass near the probe points, and on corridors with a single sensible road
   (I-80 across Wyoming) the only alternatives can be long detours.
