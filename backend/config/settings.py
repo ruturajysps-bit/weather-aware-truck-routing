@@ -135,3 +135,15 @@ def _immutable(path: str, url: str) -> bool:
 WHITENOISE_IMMUTABLE_FILE_TEST = _immutable
 # Render's health check calls the service over plain HTTP.
 SECURE_REDIRECT_EXEMPT = [r"^api/health$"]
+
+# App logs (provider calls with timings, cache hits, relay use) go to stdout,
+# which is what Render's log view shows.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(levelname)s %(name)s: %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "loggers": {
+        "routing": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL", "INFO"), "propagate": False},
+    },
+}

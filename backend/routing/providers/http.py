@@ -49,11 +49,15 @@ def session() -> requests.Session:
 
 
 def get_json(url: str, params: dict | None = None, *, timeout: float = 20.0, service: str = "provider"):
+    host = urlsplit(url).netloc
+    start = time.monotonic()
+    log.info("%s: GET %s", service, host)
     try:
         resp = session().get(url, params=params, timeout=timeout)
     except requests.RequestException as exc:
-        log.warning("%s request to %s failed: %s", service, urlsplit(url).netloc, exc)
+        log.warning("%s: GET %s failed after %.1f s: %s", service, host, time.monotonic() - start, exc)
         raise ProviderError(f"Could not reach the {service} service ({exc.__class__.__name__}).") from exc
+    log.info("%s: %s answered %d in %.1f s", service, host, resp.status_code, time.monotonic() - start)
     if resp.status_code == 429:
         raise RateLimited(f"The {service} service is rate-limiting us. Please try again in a minute.", status=503)
     if resp.status_code >= 500:
