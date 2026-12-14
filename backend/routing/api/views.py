@@ -4,8 +4,10 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ..providers import photon
-from ..providers.http import ProviderError
+from django.conf import settings
+
+from ..providers import osrm, photon
+from ..providers.http import ProviderError, probe
 from ..services.heatmap import plan_heatmap
 from ..services.planner import PlanError, TripRequest, plan_trip
 from .serializers import PlanRequestSerializer
@@ -18,8 +20,18 @@ def _error(message: str, status: int) -> Response:
 
 
 class HealthView(APIView):
+    """GET /api/health -> {"ok": true}. With ?deep=1 it also tries each outside service from this server."""
+
     def get(self, request: Request) -> Response:
-        return Response({"ok": True})
+        if request.query_params.get("deep") != "1":
+            return Response({"ok": True})
+        osrm.throttle()
+        services = {
+            "routing": probe(f"{settings.OSRM_BASE_URL}/route/v1/driving/-96.80,32.78;-97.33,32.76", {"overview": "false"}),
+            "weather": probe(f"{settings.OPEN_METEO_BASE_URL}/v1/forecast", {"latitude": 32.78, "longitude": -96.80, "hourly": "wind_speed_10m", "forecast_days": 1}),
+            "place_search": probe(f"{settings.PHOTON_BASE_URL}/api/", {"q": "Dallas", "limit": 1}),
+        }
+        return Response({"ok": all(s["ok"] for s in services.values()), "services": services})
 
 
 class GeocodeView(APIView):

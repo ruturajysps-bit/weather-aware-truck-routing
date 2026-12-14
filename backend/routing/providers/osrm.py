@@ -2,7 +2,7 @@
 
 The public demo server only has a car profile, so we route as a car and turn
 the times into truck times afterwards (see domain/timeline.py). Its usage
-policy allows at most one request per second, which `_throttle` enforces
+policy allows at most one request per second, which `throttle` enforces
 for this process.
 """
 
@@ -22,7 +22,7 @@ _lock = threading.Lock()
 _last_call = 0.0
 
 
-def _throttle() -> None:
+def throttle() -> None:
     global _last_call
     with _lock:
         wait = settings.OSRM_MIN_INTERVAL_S - (time.monotonic() - _last_call)
@@ -49,7 +49,7 @@ def fetch_routes(waypoints: list[LatLon], *, alternatives: int = 0) -> list[dict
         "steps": "true",  # needed for the road-name summary of each leg
         "alternatives": str(alternatives) if alternatives else "false",
     }
-    _throttle()
+    throttle()
     data = get_json(f"{settings.OSRM_BASE_URL}/route/v1/driving/{coords}", params, timeout=30, service="routing")
     if data.get("code") != "Ok":
         if data.get("code") in {"NoRoute", "NoSegment"}:

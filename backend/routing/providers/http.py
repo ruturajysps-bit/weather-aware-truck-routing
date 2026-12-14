@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import logging
+import socket
 import threading
+import time
+from urllib.parse import urlsplit
 
 import requests
 from django.conf import settings
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+log = logging.getLogger(__name__)
 _local = threading.local()
 
 
@@ -27,7 +32,12 @@ def session() -> requests.Session:
     if s is None:
         s = requests.Session()
         s.headers["User-Agent"] = settings.HTTP_USER_AGENT
-        retry = Retry(total=2, backoff_factor=0.5, status_forcelist=(502, 503, 504), allowed_methods=("GET",))
+        # Retry refused connections and 502/503/504, but not read timeouts: a slow
+        # service would otherwise make one request wait three times as long.
+        retry = Retry(
+            total=2, connect=2, read=0, status=2, backoff_factor=0.5,
+            status_forcelist=(502, 503, 504), allowed_methods=("GET",),
+        )
         s.mount("https://", HTTPAdapter(max_retries=retry, pool_maxsize=8))
         s.mount("http://", HTTPAdapter(max_retries=retry, pool_maxsize=8))
         _local.session = s
@@ -38,6 +48,7 @@ def get_json(url: str, params: dict | None = None, *, timeout: float = 20.0, ser
     try:
         resp = session().get(url, params=params, timeout=timeout)
     except requests.RequestException as exc:
+        log.warning("%s request to %s failed: %s", service, urlsplit(url).netloc, exc)
         raise ProviderError(f"Could not reach the {service} service ({exc.__class__.__name__}).") from exc
     if resp.status_code == 429:
         raise ProviderError(f"The {service} service is rate-limiting us. Please try again in a minute.", status=503)
@@ -51,3 +62,21 @@ def get_json(url: str, params: dict | None = None, *, timeout: float = 20.0, ser
         detail = data.get("reason") or data.get("message") if isinstance(data, dict) else None
         raise ProviderError(f"The {service} service rejected the request: {detail or resp.status_code}.", status=400)
     return data
+
+
+def probe(url: str, params: dict | None = None, *, timeout: float = 8.0) -> dict:
+    """One plain request (no retries) for the deep health check: status, time, or the exact error."""
+    host = urlsplit(url).hostname or ""
+    try:
+        addrs = sorted({info[4][0] for info in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)})
+    except OSError as exc:
+        return {"ok": False, "error": f"DNS: {exc}"}
+    start = time.monotonic()
+    try:
+        resp = requests.get(url, params=params, timeout=timeout, headers={"User-Agent": settings.HTTP_USER_AGENT})
+        result = {"ok": resp.ok, "status": resp.status_code}
+    except requests.RequestException as exc:
+        result = {"ok": False, "error": f"{exc.__class__.__name__}: {exc}"[:300]}
+    result["ms"] = round((time.monotonic() - start) * 1000)
+    result["addresses"] = addrs[:4]
+    return result

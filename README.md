@@ -208,6 +208,10 @@ Environment: `DJANGO_DEBUG` (default on; the image sets it off),
 on when debug is off; set `0` to run the image over plain HTTP locally),
 `TRUCK_MAX_SPEED_MPH`.
 
+`GET /api/health` is the health check. `GET /api/health?deep=1` also makes one
+small request to each outside service from the server and reports the status,
+time and any error, which shows at once whether a host's network can reach them.
+
 ## Known gaps and next steps
 
 - **Car routing.** The public OSRM server has no truck profile, so routes ignore

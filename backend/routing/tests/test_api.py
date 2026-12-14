@@ -184,3 +184,24 @@ def test_geocode_maps_photon_features(monkeypatch):
     monkeypatch.setattr(photon, "get_json", lambda *a, **k: {"features": [feature, feature]})
     resp = APIClient().get("/api/geocode", {"q": "dallas"})
     assert resp.json()["results"] == [{"label": "Dallas, Texas, US", "lat": 32.77, "lon": -96.79}]
+
+
+def test_deep_health_reports_each_service(monkeypatch):
+    from routing.api import views
+
+    seen = []
+
+    def fake_probe(url, params=None, **kwargs):
+        seen.append(url)
+        if "photon" in url:
+            return {"ok": False, "error": "ConnectionError: refused", "ms": 3, "addresses": []}
+        return {"ok": True, "status": 200, "ms": 40, "addresses": ["192.0.2.1"]}
+
+    monkeypatch.setattr(views, "probe", fake_probe)
+    client = APIClient()
+    assert client.get("/api/health").json() == {"ok": True}
+    data = client.get("/api/health?deep=1").json()
+    assert set(data["services"]) == {"routing", "weather", "place_search"}
+    assert data["ok"] is False
+    assert data["services"]["place_search"]["error"].startswith("ConnectionError")
+    assert len(seen) == 3
