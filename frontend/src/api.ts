@@ -1,4 +1,4 @@
-import { PHOTON_PARAMS, PHOTON_URL, parseCoords, photonPlaces } from './lib/places'
+import { PHOTON_URL, parseCoords, photonPlaces, photonQuery } from './lib/places'
 import type { Heatmap, Place, Plan, PlanInput } from './types'
 
 export class ApiError extends Error {}
@@ -79,7 +79,7 @@ export async function searchPlaces(q: string, signal?: AbortSignal): Promise<Pla
   const point = parseCoords(q)
   if (point) return [point]
   try {
-    const resp = await fetch(`${PHOTON_URL}?${new URLSearchParams({ q, ...PHOTON_PARAMS })}`, { signal })
+    const resp = await fetch(`${PHOTON_URL}?${photonQuery(q)}`, { signal })
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
     return photonPlaces((await resp.json()).features ?? [])
   } catch (err) {

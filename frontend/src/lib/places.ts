@@ -3,8 +3,22 @@ import type { Place } from '../types'
 /** Photon (OpenStreetMap) place search, called straight from the browser. */
 export const PHOTON_URL = 'https://photon.komoot.io/api/'
 
-// Bias results toward the continental US without excluding anywhere else.
-export const PHOTON_PARAMS = { limit: '6', lang: 'en', lat: '39.8', lon: '-98.6', location_bias_scale: '0.3' }
+// Search the continental US only, and only places a truck can start or end at: the
+// "other" layer (rivers, creeks, parks) is left out, so "North Platte" finds the city,
+// not the river. Same settings as the server fallback in backend/routing/providers/photon.py.
+export const US_BBOX = '-125,24,-66,50'
+export const PHOTON_LAYERS = ['house', 'street', 'locality', 'district', 'city', 'county', 'state']
+
+/** Query string for a Photon search; `layer` repeats, so this is a list of pairs. */
+export function photonQuery(q: string, limit = 6): URLSearchParams {
+  return new URLSearchParams([
+    ['q', q],
+    ['limit', String(limit)],
+    ['lang', 'en'],
+    ['bbox', US_BBOX],
+    ...PHOTON_LAYERS.map((layer) => ['layer', layer]),
+  ])
+}
 
 const COORDS = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/
 

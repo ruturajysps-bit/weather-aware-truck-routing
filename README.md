@@ -186,7 +186,7 @@ the slider to find a calmer departure.
 |---|---|---|---|
 | OSRM demo server | routes | 1 request/second, car profile only | process-wide throttle; routes cached 1 h |
 | Open-Meteo | hourly forecast | free tier ≈ 600 calls/min, 10,000/day; each location counts | points snapped to a 0.1° grid (~7 mi) and de-duplicated, 100 locations per request, 4 requests in parallel, cached 30 min (a typical plan is 100–300 locations) |
-| Photon | place search | fair use | called from the browser after a 350 ms pause, 3+ characters; falls back to the server's `/api/geocode` (cached 1 day); "lat, lon" is parsed locally |
+| Photon | place search | fair use | called from the browser after a 350 ms pause, 3+ characters; falls back to the server's `/api/geocode` (cached 1 day); "lat, lon" is parsed locally; limited to the continental US and to towns, streets and addresses (rivers and parks are left out, so "North Platte" finds the city) |
 | OpenFreeMap | map tiles | free, no key | — |
 
 Base URLs and the Open-Meteo key are environment settings (`OSRM_BASE_URL`,

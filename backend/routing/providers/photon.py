@@ -13,8 +13,12 @@ from django.core.cache import cache
 
 from .http import get_json
 
-# Bias results toward the continental US without excluding anywhere else.
-US_CENTRE = {"lat": "39.8", "lon": "-98.6", "location_bias_scale": "0.3"}
+# Search the continental US only, and only places a truck can start or end at: the
+# "other" layer (rivers, creeks, parks) is left out, so "North Platte" finds the city,
+# not the river. An earlier centre-of-the-US location bias ranked nearby creeks above
+# cities ("Kansas City" -> "Cawker City, Kansas"). Same settings as frontend/src/lib/places.ts.
+US_BBOX = "-125,24,-66,50"
+LAYERS = ["house", "street", "locality", "district", "city", "county", "state"]
 COORDS = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
 
 
@@ -25,11 +29,11 @@ def search(query: str, limit: int = 6) -> list[dict]:
         lat, lon = float(m.group(1)), float(m.group(2))
         if -90 <= lat <= 90 and -180 <= lon <= 180:
             return [{"label": f"{lat:.5f}, {lon:.5f}", "lat": lat, "lon": lon}]
-    key = f"photon:v1:{limit}:{query.lower()}"
+    key = f"photon:v2:{limit}:{query.lower()}"
     cached = cache.get(key)
     if cached is not None:
         return cached
-    params = {"q": query, "limit": str(limit), "lang": "en", **US_CENTRE}
+    params = {"q": query, "limit": str(limit), "lang": "en", "bbox": US_BBOX, "layer": LAYERS}
     data = get_json(f"{settings.PHOTON_BASE_URL}/api/", params, timeout=10, service="place search")
     results = []
     seen = set()

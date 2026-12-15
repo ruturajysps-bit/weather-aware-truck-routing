@@ -181,9 +181,19 @@ def test_geocode_maps_photon_features(monkeypatch):
         "geometry": {"coordinates": [-96.79, 32.77]},
         "properties": {"name": "Dallas", "state": "Texas", "countrycode": "US"},
     }
-    monkeypatch.setattr(photon, "get_json", lambda *a, **k: {"features": [feature, feature]})
+    sent = {}
+
+    def fake_get_json(url, params=None, **kwargs):
+        sent.update(params)
+        return {"features": [feature, feature]}
+
+    monkeypatch.setattr(photon, "get_json", fake_get_json)
     resp = APIClient().get("/api/geocode", {"q": "dallas"})
     assert resp.json()["results"] == [{"label": "Dallas, Texas, US", "lat": 32.77, "lon": -96.79}]
+    # Continental US only, and no rivers or parks ("North Platte" must find the city).
+    assert sent["bbox"] == "-125,24,-66,50"
+    assert "city" in sent["layer"] and "other" not in sent["layer"]
+    assert "lat" not in sent
 
 
 def test_deep_health_reports_each_service(monkeypatch):
